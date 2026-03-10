@@ -1,0 +1,513 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+  <title>スタンプカード</title>
+  <link href="https://fonts.googleapis.com/css2?family=Kosugi+Maru&display=swap" rel="stylesheet" />
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
+    body {
+      font-family: 'Kosugi Maru', 'Noto Sans JP', sans-serif;
+      min-height: 100vh;
+      background: linear-gradient(160deg, #FFF5E6 0%, #E8F4FD 50%, #F0FFF0 100%);
+      padding: 16px;
+      overflow-x: hidden;
+    }
+    @keyframes floatY { 0%,100%{transform:translateY(0)} 50%{transform:translateY(-6px)} }
+    @keyframes softGlow {
+      0%,100%{ box-shadow: 0 4px 20px rgba(0,0,0,.07), 0 0 0 2px rgba(249,168,117,.25); }
+      50%{ box-shadow: 0 4px 24px rgba(0,0,0,.1), 0 0 0 3px rgba(249,168,117,.6), 0 0 18px rgba(249,168,117,.2); }
+    }
+    @keyframes pop {
+      0%{ transform: translate(-50%,-50%) scale(.4); opacity:0; }
+      65%{ transform: translate(-50%,-50%) scale(1.08); }
+      100%{ transform: translate(-50%,-50%) scale(1); opacity:1; }
+    }
+    @keyframes stampPop {
+      0%{ transform: scale(1); }
+      50%{ transform: scale(1.5); }
+      100%{ transform: scale(1); }
+    }
+    @keyframes undoAnim { 0%{transform:scale(1)} 50%{transform:scale(.92) rotate(-4deg)} 100%{transform:scale(1)} }
+    @keyframes alarmPulse { 0%,100%{opacity:1} 50%{opacity:.3} }
+
+    #app { max-width: 500px; margin: 0 auto; }
+
+    .header { text-align: center; margin-bottom: 18px; }
+    .header .star { font-size: 40px; animation: floatY 2.5s ease-in-out infinite; margin-bottom: 4px; }
+    .header h1 { font-size: 28px; color: #E67E22; letter-spacing: 0.12em; margin: 2px 0; }
+    .header .sub { color: #AAA; font-size: 13px; margin-top: 4px; }
+    .header .sub b { color: #E67E22; }
+    .header .sub b.green { color: #7DCEA0; }
+
+    .card-box {
+      background: #FFFDF8;
+      border-radius: 24px;
+      padding: 20px 16px;
+      margin-bottom: 14px;
+      animation: softGlow 4s ease-in-out infinite;
+      border: 1.5px solid rgba(249,168,117,.2);
+    }
+    .card-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 14px; }
+    .card-no {
+      font-size: 13px; font-weight: bold; color: #E67E22;
+      background: #FEF9EF; padding: 4px 12px; border-radius: 20px;
+      border: 1.5px solid rgba(230,126,34,.2);
+    }
+    .card-count { font-size: 12px; color: #AAA; }
+    .stamps-grid { display: grid; grid-template-columns: repeat(5, 1fr); gap: 10px; }
+    .stamp-slot { display: flex; justify-content: center; }
+    .stamp-circle {
+      width: 44px; height: 44px; border-radius: 50%;
+      display: flex; align-items: center; justify-content: center;
+      font-size: 20px;
+      transition: transform 0.38s cubic-bezier(0.34,1.56,0.64,1);
+    }
+    .stamp-circle.empty { background: #F5F5F5; border: 2.5px solid #E0E0E0; }
+    .stamp-circle.filled {
+      background: radial-gradient(circle at 35% 35%, #FFE083, #F5A623);
+      border: 2.5px solid #F5A623;
+      box-shadow: 0 3px 10px rgba(245,166,35,.3);
+    }
+    .stamp-circle.pop { animation: stampPop 0.38s cubic-bezier(0.34,1.56,0.64,1); }
+    .bonus-bar {
+      margin-top: 12px; background: #FFFBEF; border-radius: 14px;
+      padding: 7px 12px; text-align: center; font-size: 11px; color: #B7950B;
+      border: 1px solid rgba(247,220,111,.35);
+    }
+
+    .timer-box {
+      background: #F8FCFF;
+      border-radius: 24px; padding: 16px 20px; margin-bottom: 14px;
+      box-shadow: 0 4px 20px rgba(0,0,0,.06);
+      border: 1.5px solid rgba(133,193,233,.25);
+      text-align: center;
+      transition: background 0.3s, border-color 0.3s;
+    }
+    .timer-box.alarm { background: #F5EEF8; border-color: rgba(195,155,211,.4); }
+    .timer-label { font-size: 11px; color: #AAA; letter-spacing: 0.18em; margin-bottom: 4px; }
+    .timer-display {
+      font-size: 30px; font-weight: bold; color: #2980B9;
+      letter-spacing: 0.06em; margin-bottom: 14px;
+      transition: color 0.5s;
+    }
+    .timer-display.zero { color: #CCC; }
+    .timer-display.warn { color: #E74C3C; }
+    .timer-buttons { display: flex; gap: 10px; justify-content: center; }
+    .timer-btn {
+      border: none; border-radius: 50%; width: 64px; height: 64px;
+      font-size: 26px; cursor: pointer; color: #fff;
+    }
+    .btn-play  { background: linear-gradient(135deg, #82E0AA, #27AE60); box-shadow: 0 4px 16px rgba(39,174,96,.3); }
+    .btn-pause { background: linear-gradient(135deg, #F1948A, #E74C3C); box-shadow: 0 4px 16px rgba(231,76,60,.3); }
+    .btn-stop  { background: linear-gradient(135deg, #D5DBDB, #99A3A4); box-shadow: 0 4px 16px rgba(0,0,0,.1); }
+
+    .tasks-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 14px; }
+    .task-btn {
+      border-radius: 22px; padding: 14px 10px;
+      text-align: center; position: relative; overflow: hidden;
+      user-select: none; -webkit-user-select: none; touch-action: none;
+      cursor: pointer; transition: opacity 0.2s;
+    }
+    .task-btn.disabled { opacity: 0.75; cursor: not-allowed; background: linear-gradient(135deg,#F0F0F0,#E8E8E8) !important; border-color: #E0E0E0 !important; box-shadow: none !important; }
+    .task-btn .deco {
+      position: absolute; top: -14px; right: -14px;
+      width: 44px; height: 44px; border-radius: 50%;
+      background: rgba(255,255,255,.3); pointer-events: none;
+    }
+    .task-emoji { font-size: 28px; margin-bottom: 3px; }
+    .task-label { font-size: 11px; font-weight: bold; line-height: 1.35; margin-bottom: 4px; color: #333; }
+    .task-btn.disabled .task-label { color: #BBB; }
+    .task-stamps { font-size: 10px; color: #666; margin-bottom: 6px; }
+    .task-btn.disabled .task-stamps { color: #CCC; }
+    .task-remain {
+      background: rgba(255,255,255,.55); border-radius: 12px;
+      padding: 3px 8px; font-size: 10px; display: inline-block;
+      color: #555; font-weight: bold;
+    }
+    .task-btn.disabled .task-remain { background: rgba(0,0,0,.06); color: #BBB; }
+    .task-btn.undo-anim { animation: undoAnim 0.5s ease; }
+
+    .hint {
+      background: rgba(255,255,255,.6); border-radius: 16px;
+      padding: 10px 14px; color: #BBB; font-size: 11px;
+      text-align: center; line-height: 1.7;
+      border: 1px solid rgba(0,0,0,.05);
+    }
+
+    #flash {
+      position: fixed; top: 50%; left: 50%; z-index: 1000;
+      background: linear-gradient(135deg, #FDEBD0, #FAD7A0);
+      border-radius: 28px; padding: 22px 36px;
+      font-size: 20px; font-weight: bold; color: #7D6608;
+      text-align: center; white-space: pre-line;
+      box-shadow: 0 12px 40px rgba(0,0,0,.15), 0 0 0 3px rgba(249,168,117,.5);
+      animation: pop 0.3s ease; display: none;
+    }
+    #alarm-overlay {
+      position: fixed; inset: 0;
+      display: none; align-items: center; justify-content: center;
+      z-index: 998; font-size: 100px;
+      animation: alarmPulse 0.5s infinite;
+      background: rgba(195,155,211,.12);
+    }
+    #confetti-canvas {
+      position: fixed; inset: 0; pointer-events: none; z-index: 9999; display: none;
+    }
+  </style>
+</head>
+<body>
+
+<canvas id="confetti-canvas"></canvas>
+<div id="flash"></div>
+<div id="alarm-overlay">⏰</div>
+
+<div id="app">
+  <div class="header">
+    <div class="star">🌟</div>
+    <h1>スタンプカード</h1>
+    <div class="sub">
+      ぜんぶで <b id="total-disp">0</b> スタンプ ／
+      <b class="green" id="cards-disp">0</b> まいクリア！
+    </div>
+  </div>
+
+  <div class="card-box">
+    <div class="card-header">
+      <div class="card-no" id="card-no">カード 1まいめ</div>
+      <div class="card-count" id="card-count">0 / 15 こ</div>
+    </div>
+    <div class="stamps-grid" id="stamps-grid"></div>
+    <div class="bonus-bar">🎁 15こたまると ボーナス +20ふん！</div>
+  </div>
+
+  <div class="timer-box" id="timer-box">
+    <div class="timer-label">⏱ もちじかん</div>
+    <div class="timer-display zero" id="timer-disp">--ふん --びょう</div>
+    <div class="timer-buttons">
+      <button class="timer-btn btn-play" id="btn-playpause" onclick="toggleTimer()">▶</button>
+      <button class="timer-btn btn-stop" onclick="stopTimer()">⏹</button>
+    </div>
+  </div>
+
+  <div class="tasks-grid" id="tasks-grid"></div>
+
+  <div class="hint">💡 ボタンを2かいタップ（ダブルクリック）で まちがえたスタンプをけせるよ</div>
+</div>
+
+<script>
+// ============================================================
+// ★ タスク設定（ここを編集してカスタマイズできます）
+// ============================================================
+const TASKS = [
+  { id: "shimajiro",   label: "しまじろう",        emoji: "🐯", stampsPerPress: 1, dailyMax: 2, color: "#F9A875" },
+  { id: "zkai",        label: "Ｚかい・ちゃれんじ", emoji: "📝", stampsPerPress: 1, dailyMax: 3, color: "#7EC8C8" },
+  { id: "ehon",        label: "えほん",             emoji: "📚", stampsPerPress: 2, dailyMax: 4, color: "#85C1E9" },
+  { id: "asanojunbi",  label: "あさのじゅんび",     emoji: "🌅", stampsPerPress: 1, dailyMax: 1, color: "#F7DC6F" },
+  { id: "nerunojunbi", label: "ねるじゅんび",       emoji: "🌙", stampsPerPress: 1, dailyMax: 1, color: "#C39BD3" },
+  { id: "nawatobi",    label: "なわとびれんしゅう", emoji: "🏃", stampsPerPress: 2, dailyMax: 1, color: "#82E0AA" },
+  { id: "skippu",      label: "すきっぷれんしゅう", emoji: "🦘", stampsPerPress: 2, dailyMax: 1, color: "#FFB3C6" },
+  { id: "otetsudai",   label: "おてつだい",         emoji: "✨", stampsPerPress: 1, dailyMax: 3, color: "#F1948A" },
+];
+
+const STAMPS_PER_CARD = 15;  // 1カードのスタンプ数
+const MINS_PER_STAMP  = 10;  // 1スタンプあたりの分数
+const BONUS_MINS      = 20;  // カード完成ボーナスの分数
+
+// ============================================================
+// 状態管理
+// ============================================================
+const today = new Date().toDateString();
+
+function loadState() {
+  try {
+    const d = JSON.parse(localStorage.getItem("kidstamp_html_v1") || "null");
+    if (!d) return null;
+    if (d.date !== today) { d.daily = {}; d.date = today; }
+    return d;
+  } catch { return null; }
+}
+function saveState() {
+  try {
+    localStorage.setItem("kidstamp_html_v1", JSON.stringify({ total, secs, daily, date: today }));
+  } catch {}
+}
+
+const init = loadState() || { total: 0, secs: 0, daily: {}, date: today };
+let total   = init.total;
+let secs    = init.secs;
+let daily   = init.daily;
+let running = false;
+let timerInterval = null;
+let audioCtx = null;
+let longPressTimer = null;
+let flashTimeout = null;
+
+// ============================================================
+// 音
+// ============================================================
+function getAC() {
+  if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+  if (audioCtx.state === "suspended") audioCtx.resume();
+  return audioCtx;
+}
+function playTones(freqs, interval) {
+  const c = getAC();
+  freqs.forEach((f, i) => {
+    const o = c.createOscillator(), g = c.createGain();
+    o.connect(g); g.connect(c.destination); o.frequency.value = f;
+    g.gain.setValueAtTime(0.22, c.currentTime + i * interval);
+    g.gain.exponentialRampToValueAtTime(0.01, c.currentTime + i * interval + 0.28);
+    o.start(c.currentTime + i * interval);
+    o.stop(c.currentTime + i * interval + 0.32);
+  });
+}
+function playAlarmSound() {
+  const c = getAC();
+  [0, .35, .7, 1.05].forEach(d => {
+    const o = c.createOscillator(), g = c.createGain();
+    o.type = "square"; o.frequency.value = 880;
+    o.connect(g); g.connect(c.destination);
+    g.gain.setValueAtTime(0.18, c.currentTime + d);
+    g.gain.exponentialRampToValueAtTime(0.01, c.currentTime + d + 0.25);
+    o.start(c.currentTime + d); o.stop(c.currentTime + d + 0.28);
+  });
+}
+
+// ============================================================
+// 紙吹雪
+// ============================================================
+function launchConfetti() {
+  const canvas = document.getElementById("confetti-canvas");
+  canvas.style.display = "block";
+  canvas.width = window.innerWidth;
+  canvas.height = window.innerHeight;
+  const ctx = canvas.getContext("2d");
+  const colors = ["#F9A875","#7EC8C8","#C39BD3","#82E0AA","#F7DC6F","#85C1E9","#FFB3C6","#fff"];
+  const ps = Array.from({ length: 200 }, () => ({
+    x: Math.random() * canvas.width, y: -20,
+    w: Math.random() * 14 + 4, h: Math.random() * 8 + 3,
+    color: colors[Math.floor(Math.random() * colors.length)],
+    vx: (Math.random() - 0.5) * 6, vy: Math.random() * 6 + 2,
+    rot: Math.random() * 360, rotV: (Math.random() - 0.5) * 10, alpha: 1,
+  }));
+  let frame = 0;
+  function draw() {
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    ps.forEach(p => {
+      p.x += p.vx; p.y += p.vy; p.rot += p.rotV;
+      if (frame > 80) p.alpha -= 0.018;
+      ctx.save(); ctx.globalAlpha = Math.max(0, p.alpha);
+      ctx.translate(p.x, p.y); ctx.rotate(p.rot * Math.PI / 180);
+      ctx.fillStyle = p.color; ctx.fillRect(-p.w/2, -p.h/2, p.w, p.h);
+      ctx.restore();
+    });
+    frame++;
+    if (frame < 140) requestAnimationFrame(draw);
+    else { ctx.clearRect(0, 0, canvas.width, canvas.height); canvas.style.display = "none"; }
+  }
+  requestAnimationFrame(draw);
+}
+
+// ============================================================
+// フラッシュメッセージ
+// ============================================================
+function showFlash(msg, duration) {
+  const el = document.getElementById("flash");
+  el.textContent = msg;
+  el.style.display = "block";
+  clearTimeout(flashTimeout);
+  flashTimeout = setTimeout(() => { el.style.display = "none"; }, duration);
+}
+
+// ============================================================
+// UI更新
+// ============================================================
+function fmt(s) {
+  const h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60), ss = s % 60;
+  return h > 0
+    ? `${h}じかん ${m}ふん ${String(ss).padStart(2,"0")}びょう`
+    : `${m}ふん ${String(ss).padStart(2,"0")}びょう`;
+}
+
+function renderAll() {
+  saveState();
+  const stampsOnCard = total % STAMPS_PER_CARD;
+  const cardNum      = Math.floor(total / STAMPS_PER_CARD) + 1;
+  const totalCards   = Math.floor(total / STAMPS_PER_CARD);
+
+  document.getElementById("total-disp").textContent = total;
+  document.getElementById("cards-disp").textContent = totalCards;
+  document.getElementById("card-no").textContent    = `カード ${cardNum}まいめ`;
+  document.getElementById("card-count").textContent = `${stampsOnCard} / ${STAMPS_PER_CARD} こ`;
+
+  // スタンプ（15個 = 5列×3行）
+  const grid = document.getElementById("stamps-grid");
+  grid.innerHTML = "";
+  for (let i = 0; i < STAMPS_PER_CARD; i++) {
+    const slot   = document.createElement("div");
+    slot.className = "stamp-slot";
+    const circle = document.createElement("div");
+    circle.className   = "stamp-circle " + (i < stampsOnCard ? "filled" : "empty");
+    circle.id          = `stamp-${i}`;
+    circle.textContent = i < stampsOnCard ? "⭐" : "";
+    slot.appendChild(circle);
+    grid.appendChild(slot);
+  }
+
+  // タイマー
+  const disp = document.getElementById("timer-disp");
+  disp.textContent = secs === 0 ? "--ふん --びょう" : fmt(secs);
+  disp.className   = "timer-display" + (secs === 0 ? " zero" : secs < 300 ? " warn" : "");
+
+  renderTasks();
+}
+
+function renderTasks() {
+  const grid = document.getElementById("tasks-grid");
+  grid.innerHTML = "";
+  TASKS.forEach(task => {
+    const dc  = daily[task.id] || 0;
+    const rem = task.dailyMax - dc;
+    const dis = rem <= 0;
+
+    const btn = document.createElement("button");
+    btn.className  = "task-btn" + (dis ? " disabled" : "");
+    btn.style.background = dis
+      ? "linear-gradient(135deg,#F0F0F0,#E8E8E8)"
+      : `linear-gradient(145deg,${task.color}BB,${task.color}88)`;
+    btn.style.border     = `2px solid ${dis ? "#E0E0E0" : task.color + "55"}`;
+    btn.style.boxShadow  = dis ? "none" : `0 4px 14px ${task.color}33`;
+
+    btn.innerHTML = `
+      <div class="deco"></div>
+      <div class="task-emoji">${task.emoji}</div>
+      <div class="task-label">${task.label}</div>
+      <div class="task-stamps">+${task.stampsPerPress}スタンプ</div>
+      <div class="task-remain">${dis ? "きょうはおわり！" : `のこり ${rem}かい`}</div>
+    `;
+
+    if (!dis) {
+      let clickCount = 0;
+      let clickTimer = null;
+      btn.addEventListener("click", () => {
+        getAC();
+        clickCount++;
+        if (clickCount === 1) {
+          clickTimer = setTimeout(() => {
+            // シングルクリック → スタンプ追加
+            doStamp(task);
+            clickCount = 0;
+          }, 300);
+        } else if (clickCount === 2) {
+          // ダブルクリック → とりけし
+          clearTimeout(clickTimer);
+          clickCount = 0;
+          doUndo(task);
+          btn.classList.add("undo-anim");
+          setTimeout(() => btn.classList.remove("undo-anim"), 600);
+        }
+      });
+      btn.addEventListener("contextmenu", e => e.preventDefault());
+    }
+
+    grid.appendChild(btn);
+  });
+}
+
+// ============================================================
+// スタンプ追加
+// ============================================================
+function doStamp(task) {
+  const dc = daily[task.id] || 0;
+  if (dc >= task.dailyMax) return;
+  const prevSlot = total % STAMPS_PER_CARD;
+  const nt  = total + task.stampsPerPress;
+  const pc  = Math.floor(total / STAMPS_PER_CARD);
+  const nc  = Math.floor(nt / STAMPS_PER_CARD);
+  const addSecs = task.stampsPerPress * MINS_PER_STAMP * 60 + (nc - pc) * BONUS_MINS * 60;
+
+  total = nt;
+  secs += addSecs;
+  daily[task.id] = dc + 1;
+  renderAll();
+
+  const slot = document.getElementById(`stamp-${prevSlot}`);
+  if (slot) { slot.classList.add("pop"); setTimeout(() => slot.classList.remove("pop"), 400); }
+
+  if (nc > pc) {
+    playTones([523,659,784,1047,1319], 0.15);
+    launchConfetti();
+    showFlash(`🎉 カードかんせい！\n+${BONUS_MINS}ふん ボーナス！`, 2500);
+  } else {
+    playTones([440,554,659], 0.1);
+    showFlash(`⭐ +${task.stampsPerPress}スタンプ！\n+${task.stampsPerPress * MINS_PER_STAMP}ふん`, 2000);
+  }
+}
+
+// ============================================================
+// スタンプ取り消し
+// ============================================================
+function doUndo(task) {
+  const dc = daily[task.id] || 0;
+  if (dc <= 0) return;
+  total = Math.max(0, total - task.stampsPerPress);
+  secs  = Math.max(0, secs - task.stampsPerPress * MINS_PER_STAMP * 60);
+  daily[task.id] = dc - 1;
+  renderAll();
+  showFlash(`↩️ とりけし\n-${task.stampsPerPress}スタンプ`, 1800);
+}
+
+// ============================================================
+// タイマー
+// ============================================================
+function toggleTimer() {
+  getAC();
+  running = !running;
+  const btn = document.getElementById("btn-playpause");
+  if (running) {
+    btn.textContent = "⏸";
+    btn.className = "timer-btn btn-pause";
+    timerInterval = setInterval(() => {
+      if (secs <= 0) {
+        secs = 0; stopTimer();
+        playAlarmSound();
+        const overlay  = document.getElementById("alarm-overlay");
+        const timerBox = document.getElementById("timer-box");
+        overlay.style.display = "flex";
+        timerBox.classList.add("alarm");
+        setTimeout(() => {
+          overlay.style.display = "none";
+          timerBox.classList.remove("alarm");
+        }, 3500);
+        return;
+      }
+      secs--;
+      const disp = document.getElementById("timer-disp");
+      disp.textContent = fmt(secs);
+      disp.className   = "timer-display" + (secs < 300 ? " warn" : "");
+      saveState();
+    }, 1000);
+  } else {
+    btn.textContent = "▶";
+    btn.className = "timer-btn btn-play";
+    clearInterval(timerInterval);
+  }
+}
+
+function stopTimer() {
+  running = false;
+  clearInterval(timerInterval);
+  const btn = document.getElementById("btn-playpause");
+  btn.textContent = "▶";
+  btn.className = "timer-btn btn-play";
+}
+
+// 初期化
+renderAll();
+</script>
+</body>
+</html>
