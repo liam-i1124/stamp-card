@@ -87,7 +87,6 @@
       text-align: center;
       transition: background 0.3s, border-color 0.3s;
     }
-    .timer-box.alarm { background: #F5EEF8; border-color: rgba(195,155,211,.4); }
     .timer-label { font-size: 11px; color: #AAA; letter-spacing: 0.18em; margin-bottom: 4px; }
     .timer-display {
       font-size: 30px; font-weight: bold; color: #2980B9;
@@ -112,7 +111,8 @@
       user-select: none; -webkit-user-select: none; touch-action: none;
       cursor: pointer; transition: opacity 0.2s;
     }
-    .task-btn.disabled { opacity: 0.75; cursor: not-allowed; background: linear-gradient(135deg,#F0F0F0,#E8E8E8) !important; border-color: #E0E0E0 !important; box-shadow: none !important; }
+    /* 上限に達してもダブルクリックに反応させるため pointer-events: none は使わない */
+    .task-btn.disabled { opacity: 0.75; background: linear-gradient(135deg,#F0F0F0,#E8E8E8) !important; border-color: #E0E0E0 !important; box-shadow: none !important; }
     .task-btn .deco {
       position: absolute; top: -14px; right: -14px;
       width: 44px; height: 44px; border-radius: 50%;
@@ -200,7 +200,7 @@
 
 <script>
 // ============================================================
-// ★ タスク設定（ここを編集してカスタマイズできます）
+// ★ タスク設定（渡されたHTMLの設定をそのまま使用）
 // ============================================================
 const TASKS = [
   { id: "shimajiro",   label: "しまじろう",        emoji: "🐯", stampsPerPress: 1, dailyMax: 2, color: "#F9A875" },
@@ -243,11 +243,10 @@ let daily   = init.daily;
 let running = false;
 let timerInterval = null;
 let audioCtx = null;
-let longPressTimer = null;
 let flashTimeout = null;
 
 // ============================================================
-// 音
+// 音と演出
 // ============================================================
 function getAC() {
   if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
@@ -277,9 +276,6 @@ function playAlarmSound() {
   });
 }
 
-// ============================================================
-// 紙吹雪
-// ============================================================
 function launchConfetti() {
   const canvas = document.getElementById("confetti-canvas");
   canvas.style.display = "block";
@@ -312,13 +308,13 @@ function launchConfetti() {
   requestAnimationFrame(draw);
 }
 
-// ============================================================
-// フラッシュメッセージ
-// ============================================================
 function showFlash(msg, duration) {
   const el = document.getElementById("flash");
   el.textContent = msg;
   el.style.display = "block";
+  el.style.left = "50%";
+  el.style.top = "50%";
+  el.style.transform = "translate(-50%, -50%)";
   clearTimeout(flashTimeout);
   flashTimeout = setTimeout(() => { el.style.display = "none"; }, duration);
 }
@@ -344,7 +340,6 @@ function renderAll() {
   document.getElementById("card-no").textContent    = `カード ${cardNum}まいめ`;
   document.getElementById("card-count").textContent = `${stampsOnCard} / ${STAMPS_PER_CARD} こ`;
 
-  // スタンプ（15個 = 5列×3行）
   const grid = document.getElementById("stamps-grid");
   grid.innerHTML = "";
   for (let i = 0; i < STAMPS_PER_CARD; i++) {
@@ -358,7 +353,6 @@ function renderAll() {
     grid.appendChild(slot);
   }
 
-  // タイマー
   const disp = document.getElementById("timer-disp");
   disp.textContent = secs === 0 ? "--ふん --びょう" : fmt(secs);
   disp.className   = "timer-display" + (secs === 0 ? " zero" : secs < 300 ? " warn" : "");
@@ -390,29 +384,33 @@ function renderTasks() {
       <div class="task-remain">${dis ? "きょうはおわり！" : `のこり ${rem}かい`}</div>
     `;
 
-    if (!dis) {
-      let clickCount = 0;
-      let clickTimer = null;
-      btn.addEventListener("click", () => {
-        getAC();
-        clickCount++;
-        if (clickCount === 1) {
-          clickTimer = setTimeout(() => {
-            // シングルクリック → スタンプ追加
+    // クリック処理（常に有効にする）
+    let clickCount = 0;
+    let clickTimer = null;
+
+    btn.addEventListener("click", () => {
+      getAC();
+      clickCount++;
+      if (clickCount === 1) {
+        clickTimer = setTimeout(() => {
+          // シングルクリック（スタンプ追加）：上限に達していない時だけ実行
+          if (!dis) {
             doStamp(task);
-            clickCount = 0;
-          }, 300);
-        } else if (clickCount === 2) {
-          // ダブルクリック → とりけし
-          clearTimeout(clickTimer);
+          }
           clickCount = 0;
-          doUndo(task);
-          btn.classList.add("undo-anim");
-          setTimeout(() => btn.classList.remove("undo-anim"), 600);
-        }
-      });
-      btn.addEventListener("contextmenu", e => e.preventDefault());
-    }
+        }, 300);
+      } else if (clickCount === 2) {
+        // ダブルクリック（取り消し）：上限に関係なく実行可能
+        clearTimeout(clickTimer);
+        clickCount = 0;
+        doUndo(task);
+        btn.classList.add("undo-anim");
+        setTimeout(() => btn.classList.remove("undo-anim"), 600);
+      }
+    });
+    
+    // コンテキストメニュー禁止
+    btn.addEventListener("contextmenu", e => e.preventDefault());
 
     grid.appendChild(btn);
   });
@@ -424,11 +422,14 @@ function renderTasks() {
 function doStamp(task) {
   const dc = daily[task.id] || 0;
   if (dc >= task.dailyMax) return;
+
   const prevSlot = total % STAMPS_PER_CARD;
-  const nt  = total + task.stampsPerPress;
-  const pc  = Math.floor(total / STAMPS_PER_CARD);
-  const nc  = Math.floor(nt / STAMPS_PER_CARD);
-  const addSecs = task.stampsPerPress * MINS_PER_STAMP * 60 + (nc - pc) * BONUS_MINS * 60;
+  const nt = total + task.stampsPerPress;
+  const pc = Math.floor(total / STAMPS_PER_CARD);
+  const nc = Math.floor(nt / STAMPS_PER_CARD);
+  
+  // 加算される時間（スタンプ分 + ボーナス分）
+  const addSecs = (task.stampsPerPress * MINS_PER_STAMP * 60) + ((nc - pc) * BONUS_MINS * 60);
 
   total = nt;
   secs += addSecs;
@@ -454,8 +455,16 @@ function doStamp(task) {
 function doUndo(task) {
   const dc = daily[task.id] || 0;
   if (dc <= 0) return;
-  total = Math.max(0, total - task.stampsPerPress);
-  secs  = Math.max(0, secs - task.stampsPerPress * MINS_PER_STAMP * 60);
+
+  const pc = Math.floor(total / STAMPS_PER_CARD);
+  const nt = Math.max(0, total - task.stampsPerPress);
+  const nc = Math.floor(nt / STAMPS_PER_CARD);
+
+  // 減算される時間（もしボーナスを跨いでいたらボーナス分も引く）
+  const subSecs = (task.stampsPerPress * MINS_PER_STAMP * 60) + ((pc - nc) * BONUS_MINS * 60);
+
+  total = nt;
+  secs = Math.max(0, secs - subSecs);
   daily[task.id] = dc - 1;
   renderAll();
   showFlash(`↩️ とりけし\n-${task.stampsPerPress}スタンプ`, 1800);
@@ -506,7 +515,7 @@ function stopTimer() {
   btn.className = "timer-btn btn-play";
 }
 
-// 初期化
+// 初期実行
 renderAll();
 </script>
 </body>
